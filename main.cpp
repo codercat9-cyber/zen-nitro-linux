@@ -27,6 +27,7 @@
 #include <QPointer>
 #include <QProcessEnvironment>
 #include <QSettings>
+#include <QRandomGenerator>
 #include <csignal>
 #include <sys/types.h>
 
@@ -111,6 +112,42 @@ static QStringList ruDomainSuffixes() {
                          << "vk.com" << "vk.ru" << "mail.ru" << "ok.ru" << "gosuslugi.ru"
                          << "sberbank.ru" << "tinkoff.ru" << "avito.ru" << "wildberries.ru"
                          << "ozon.ru" << "2gis.com" << "rutube.ru";
+}
+
+// ЛЁГКОЕ ПРИВЕТСТВИЕ (как в Android 3.9.6, core/LightHello.kt).
+//
+// В sing-box 1.14.6 приветствие Reality с chrome/firefox/safari/random(ized)
+// несёт постквантовый ключ X25519MLKEM768 и весит 1,5–1,9 КБ — два TCP-пакета.
+// Такие ТСПУ глушит с 10.11.2026. edge и ios — 517 байт, как раньше. Замер на
+// этом ПК: tools/hello-size.sh в репозитории Zen Nitro. Без Reality тяжёлым
+// был и раньше только chrome — его не трогаем (так делает и Android).
+static QString lightFp(const QString &fp, bool reality) {
+    const QString f = fp.toLower();
+    if (f.isEmpty()) return QStringLiteral("edge");
+    static const QStringList heavyReality = { "chrome", "firefox", "safari", "random", "randomized" };
+    static const QStringList heavyTls     = { "firefox", "safari", "random", "randomized" };
+    if ((reality ? heavyReality : heavyTls).contains(f)) return QStringLiteral("edge");
+    return f;
+}
+
+// Отпечаток для Xray (как XrayEngine.xrayFp в Android): у его uTLS chrome,
+// firefox и safari уже с постквантовым ключом. hellochrome_120 — настоящий
+// Chrome без ключа, 517–596 байт. «android» не умеет TLS 1.3 — Reality с ним
+// не стартует вовсе.
+static QString xrayFp(const QString &fp, bool reality) {
+    const QString f = fp.toLower();
+    if (f.isEmpty() || f == "chrome" || f == "firefox" || f == "safari" || f == "edge"
+        || f == "random" || f == "randomized") return QStringLiteral("hellochrome_120");
+    if (f == "android" && reality) return QStringLiteral("hellochrome_120");
+    return f;
+}
+
+// Случайная строка для паролей локальных входов и секрета Clash API.
+static QString randomToken(int len) {
+    static const char abc[] = "abcdefghijkmnpqrstuvwxyz23456789";
+    QString s;
+    for (int i = 0; i < len; i++) s += QChar(abc[QRandomGenerator::system()->bounded(int(sizeof(abc) - 1))]);
+    return s;
 }
 
 } // namespace Zen
@@ -1175,18 +1212,32 @@ private:
         sockIn["protocol"] = "socks";
         QJsonObject sockSettings; sockSettings["udp"] = true;
         sockIn["settings"] = sockSettings;
+        // Распознавание имён в потоке (спецификация «client hardening», п. 2.2):
+        // без него правила по доменам видят только IP. routeOnly — имя идёт в
+        // маршрутизацию, но адрес назначения не подменяется.
+        QJsonObject sniffing;
+        sniffing["enabled"] = true;
+        sniffing["destOverride"] = QJsonArray::fromStringList(QStringList() << "http" << "tls" << "quic");
+        sniffing["routeOnly"] = true;
+        sockIn["sniffing"] = sniffing;
 
         // Stream settings: xhttp + reality/tls.
         QJsonObject stream;
         stream["network"] = "xhttp";
         QJsonObject xhttp;
-        xhttp["path"] = srv["path"].toString().isEmpty() ? "/" : srv["path"].toString();
+        // Путь ОБЯЗАН кончаться слешем: к нему ядро дописывает id сессии и номер
+        // пакета. Без слеша сервер отвечает 404 — живая нода выглядит мёртвой
+        // (Android 3.7, XrayEngine).
+        QString xpath = srv["path"].toString().isEmpty() ? QStringLiteral("/") : srv["path"].toString();
+        if (!xpath.endsWith('/')) xpath += '/';
+        xhttp["path"] = xpath;
         if (!srv["host"].toString().isEmpty()) xhttp["host"] = srv["host"].toString();
         stream["xhttpSettings"] = xhttp;
 
         const QString sni = srv["sni"].toString().isEmpty() ? srv["addr"].toString() : srv["sni"].toString();
-        const QString fp = srv["fp"].toString().isEmpty() ? "chrome" : srv["fp"].toString();
-        if (!srv["pbk"].toString().isEmpty()) {
+        const bool isReality = !srv["pbk"].toString().isEmpty();
+        const QString fp = Zen::xrayFp(srv["fp"].toString(), isReality);
+        if (isReality) {
             stream["security"] = "reality";
             QJsonObject reality;
             reality["serverName"] = sni;
@@ -1205,11 +1256,15 @@ private:
         } else {
             stream["security"] = "none";
         }
+        QJsonObject sockopt;
         // DPI-цепочка: тянем xhttp-хендшейк через tpws (socks 10809).
-        if (m_dpi) {
-            QJsonObject sockopt; sockopt["dialerProxy"] = "dpi";
-            stream["sockopt"] = sockopt;
-        }
+        if (m_dpi) sockopt["dialerProxy"] = "dpi";
+        // ПЕРЕБРОС ПОТОКА ПРОТИВ ИИ-ФИЛЬТРА ТСПУ (Android 3.9.2): любимый вердикт
+        // ТСПУ — тишина, пакеты съедены, а TCP ждёт минутами. Данные без
+        // подтверждения дольше 12 с — ядро рвёт соединение, приложение открывает
+        // новое: новый поток, новый бросок вероятностного фильтра.
+        if (stream["security"].toString() != "none") sockopt["tcpUserTimeout"] = 12000;
+        if (!sockopt.isEmpty()) stream["sockopt"] = sockopt;
 
         QJsonObject user;
         user["id"] = srv["uuid"];
@@ -1990,14 +2045,20 @@ private:
                     if (!alpn.isEmpty()) tls["alpn"] = QJsonArray::fromStringList(alpn);
                 }
 
-                // uTLS обязателен: маскирует TLS-отпечаток под браузер.
+                // uTLS обязателен: маскирует TLS-отпечаток под браузер. Тяжёлый
+                // (постквантовый, два пакета) меняем на лёгкий — см. Zen::lightFp.
+                const bool reality = !srv["pbk"].toString().isEmpty();
+                const QString want = srv["fp"].toString();
+                const QString fp = Zen::lightFp(want, reality);
+                if (!want.isEmpty() && fp != want.toLower())
+                    emit logMsg(QString("🪶 Отпечаток %1 → %2: в sing-box 1.14.6 с ним постквантовый ключ, "
+                                        "приветствие 1,5–1,9 КБ двумя пакетами — такие ТСПУ глушит").arg(want, fp));
                 QJsonObject utls;
                 utls["enabled"] = true;
-                utls["fingerprint"] = srv.contains("fp") && !srv["fp"].toString().isEmpty()
-                                          ? srv["fp"].toString() : QStringLiteral("chrome");
+                utls["fingerprint"] = fp;
                 tls["utls"] = utls;
 
-                if (srv.contains("pbk") && !srv["pbk"].toString().isEmpty()) {
+                if (reality) {
                     QJsonObject reality;
                     reality["enabled"] = true;
                     reality["public_key"] = srv["pbk"];
@@ -2083,7 +2144,7 @@ private:
             if (!srv["alpn"].toString().isEmpty())
                 tls["alpn"] = QJsonArray::fromStringList(srv["alpn"].toString().split(",", Qt::SkipEmptyParts));
             utls["enabled"] = true;
-            utls["fingerprint"] = srv["fp"].toString().isEmpty() ? "chrome" : srv["fp"].toString();
+            utls["fingerprint"] = Zen::lightFp(srv["fp"].toString(), false);
             tls["utls"] = utls;
             out["tls"] = tls;
         } else if (type == "Shadowsocks") {
@@ -2185,11 +2246,25 @@ private:
         privRule["outbound"] = "direct";
         rules.append(privRule);
 
-        // Российские ресурсы мимо VPN.
-        QJsonObject ruRule;
-        ruRule["domain_suffix"] = QJsonArray::fromStringList(Zen::ruDomainSuffixes());
-        ruRule["outbound"] = "direct";
-        rules.append(ruRule);
+        // IPv6 ВЫКЛЮЧЕН — ОТКАЗ СРАЗУ, А НЕ ЧЕРЕЗ НОДУ (Android 3.6). TUN забирает
+        // себе и ::/0 (см. входящие), иначе IPv6 ушёл бы мимо туннеля. Отказ, а
+        // не таймаут: приложения без паузы идут по IPv4.
+        if (m_ipStrategy != 2) {
+            QJsonObject v6;
+            v6["ip_version"] = 6;
+            v6["action"] = "reject";
+            rules.append(v6);
+        }
+
+        // Российские ресурсы мимо VPN — ТОЛЬКО по согласию (переключатель
+        // гео-роутинга), как в Android с 3.7: раньше РУ уходило мимо туннеля
+        // всегда, и сайты видели настоящий адрес и страну.
+        if (m_geoRouting) {
+            QJsonObject ruRule;
+            ruRule["domain_suffix"] = QJsonArray::fromStringList(Zen::ruDomainSuffixes());
+            ruRule["outbound"] = "direct";
+            rules.append(ruRule);
+        }
 
         // Гео-роутинг (Karing-стиль): локальные rule-set, добавляем только те,
         // чьи .srs реально скачаны — отсутствие файла НЕ ломает старт.
@@ -2226,56 +2301,82 @@ private:
                 emit logMsg("ℹ️ Гео-файлы не найдены — гео-роутинг пропущен (докачаю в фоне).");
         }
 
+        // QUIC — ОТКАЗ СРАЗУ, ЕСЛИ НОДА НА TCP (Android 3.7). YouTube и всё от
+        // Google сначала стучатся по QUIC (UDP/443); через VLESS поверх TCP
+        // ответа нет, и приложение ждёт вместо того, чтобы уйти на HTTPS.
+        // Отказ — и оно без паузы идёт по TCP. Российское напрямую — выше.
+        const QString nodeType = srv["type"].toString();
+        if (nodeType != "AUTO" && nodeType != "Hysteria2" && nodeType != "TUIC" && nodeType != "DIRECT") {
+            QJsonObject quic;
+            quic["network"] = "udp";
+            quic["port"] = 443;
+            quic["action"] = "reject";
+            rules.append(quic);
+        }
+
+        const QString dnsStrat = (m_ipStrategy == 2) ? "ipv6_only" : "ipv4_only";
         QJsonObject route;
         route["rules"] = rules;
         if (!ruleSets.isEmpty()) route["rule_set"] = ruleSets;
         route["final"] = "proxy";
         // Для TUN обязателен автоподбор интерфейса, иначе пакеты зациклятся.
         route["auto_detect_interface"] = m_tunMode;
-        // Глобальный резолвер (замена outbound domain_strategy в 1.12+):
-        // домены серверов резолвим через локальный DNS напрямую.
+        // Глобальный резолвер (замена outbound domain_strategy в 1.12+): имена
+        // серверов — шифрованным DNS напрямую (boot-dns), не открытым текстом.
         QJsonObject ddr;
-        ddr["server"] = "local-dns";
-        ddr["strategy"] = (m_ipStrategy == 2) ? "ipv6_only" : "ipv4_only";
+        ddr["server"] = "boot-dns";
+        ddr["strategy"] = dnsStrat;
         route["default_domain_resolver"] = ddr;
 
-        // ------------------------------ DNS (новый формат sing-box 1.12+)
+        // ------------------------------ DNS (как в Android 3.9.2)
+        //   remote-dns — DoH 1.1.1.1 через туннель: всё по умолчанию;
+        //   boot-dns   — DoH 9.9.9.9 напрямую: только имя самого сервера ноды
+        //                (раньше — открытым UDP на 77.88.8.8: оператор видел,
+        //                к какому VPN мы идём);
+        //   ru-dns     — DoH 77.88.8.8 напрямую: российское при обходе РУ;
+        //   sys-dns    — системный резолвер: .local/.lan/.home.arpa — домашние
+        //                устройства не ищем по зарубежному DNS (split-DNS).
         QJsonArray dnsServers;
-        const QString dnsStrat = (m_ipStrategy == 2) ? "ipv6_only" : "ipv4_only";
-        QJsonObject remoteDns;
-        remoteDns["tag"] = "remote-dns";
-        remoteDns["type"] = "https";          // было address:"https://..."
-        remoteDns["server"] = "1.1.1.1";
-        remoteDns["detour"] = "proxy";
-        QJsonObject localDns;
-        localDns["tag"] = "local-dns";
-        localDns["type"] = "udp";             // было address:"77.88.8.8"
-        localDns["server"] = "77.88.8.8";
-        // detour:"direct" убран — в 1.13 запрещён (DNS и так дозванивается напрямую).
-        dnsServers.append(remoteDns);
-        dnsServers.append(localDns);
+        auto dnsSrv = [&](const char *tag, const char *type, const char *server, const char *detour) {
+            QJsonObject s;
+            s["tag"] = tag; s["type"] = type;
+            if (server) s["server"] = server;
+            if (detour) s["detour"] = detour;
+            dnsServers.append(s);
+        };
+        dnsSrv("remote-dns", "https", "1.1.1.1", "proxy");
+        dnsSrv("boot-dns", "https", "9.9.9.9", nullptr);
+        dnsSrv("ru-dns", "https", "77.88.8.8", nullptr);
+        dnsSrv("sys-dns", "local", nullptr, nullptr);
 
         QJsonArray dnsRules;
+        QJsonObject dnsLocal;
+        dnsLocal["domain_suffix"] = QJsonArray::fromStringList(
+            QStringList() << ".local" << ".lan" << ".home.arpa" << ".internal" << ".localdomain");
+        dnsLocal["server"] = "sys-dns";
+        dnsRules.append(dnsLocal);
         // Домен самого VPN-сервера резолвим напрямую — иначе тупик:
         // чтобы поднять прокси, нужен DNS, а DNS идёт через прокси.
         if (!bypassDomains.isEmpty()) {
             QJsonObject r;
             r["domain"] = QJsonArray::fromStringList(bypassDomains);
-            r["server"] = "local-dns";
+            r["server"] = "boot-dns";
             r["strategy"] = dnsStrat;         // strategy теперь на правиле, не на сервере
             dnsRules.append(r);
         }
-        QJsonObject dnsRu;
-        dnsRu["domain_suffix"] = QJsonArray::fromStringList(Zen::ruDomainSuffixes());
-        dnsRu["server"] = "local-dns";
-        dnsRu["strategy"] = dnsStrat;
-        dnsRules.append(dnsRu);
+        if (m_geoRouting) {
+            QJsonObject dnsRu;
+            dnsRu["domain_suffix"] = QJsonArray::fromStringList(Zen::ruDomainSuffixes());
+            dnsRu["server"] = "ru-dns";
+            dnsRu["strategy"] = dnsStrat;
+            dnsRules.append(dnsRu);
+        }
 
         QJsonObject dns;
         dns["servers"] = dnsServers;
         dns["rules"] = dnsRules;
         dns["final"] = "remote-dns";           // утечек нет: всё остальное через DoH в туннеле
-        dns["independent_cache"] = true;
+        // independent_cache убран: в sing-box 1.14 он устарел (удалят в 1.16).
         dns["strategy"] = dnsStrat;
 
         // ------------------------------ входящие
@@ -2294,6 +2395,9 @@ private:
             tunIn["interface_name"] = Zen::TUN_NAME;
             QJsonArray addrs;
             addrs.append("172.19.0.1/30");
+            // IPv6 тоже в туннель: иначе он ушёл бы мимо, а так — отказ правилом
+            // выше (или проход, если выбран IPv6).
+            addrs.append("fdfe:dcba:9876::1/126");
             tunIn["address"] = addrs;           // новый формат (не legacy inet4_address)
             tunIn["auto_route"] = true;
             tunIn["strict_route"] = true;
@@ -2307,8 +2411,13 @@ private:
         log["level"] = "info";
         log["timestamp"] = true;
 
+        // Управление ядром — с секретом, новым на каждый подъём (спецификация
+        // «client hardening», п. 2.2): без него любой процесс на ПК читал бы
+        // /connections — все адреса, включая адрес нашего сервера.
+        if (m_clashSecret.isEmpty()) m_clashSecret = Zen::randomToken(24);
         QJsonObject clash;
         clash["external_controller"] = QString("127.0.0.1:%1").arg(Zen::PORT_CLASH);
+        clash["secret"] = m_clashSecret;
         QJsonObject experimental;
         experimental["clash_api"] = clash;
 
@@ -2328,6 +2437,7 @@ private:
     void startTrafficStream() {
         stopTrafficStream();
         QNetworkRequest req(QUrl(QString("http://127.0.0.1:%1/traffic").arg(Zen::PORT_CLASH)));
+        if (!m_clashSecret.isEmpty()) req.setRawHeader("Authorization", ("Bearer " + m_clashSecret).toUtf8());
         m_trafficReply = netManager->get(req);
         connect(m_trafficReply, &QNetworkReply::readyRead, this, [this]() {
             if (!m_trafficReply) return;
@@ -2480,6 +2590,7 @@ private:
     int m_dpiStrategy;
     QString m_guardWarning;
     QString m_sudoPass;
+    QString m_clashSecret;          // секрет Clash API: один на запуск программы
     bool m_killSwitch;
     bool m_geoRouting;
     bool m_autoReconnect;
@@ -2528,7 +2639,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("Backend", backend);
 
     QObject::connect(backend, &Backend::logMsg, [](const QString &msg) {
-        QFile logFile(QStringLiteral("/home/cat-operator/Рабочий стол/zen_blaster.log"));
+        QFile logFile(Zen::BASE_DIR + QStringLiteral("/zen_blaster.log"));   // раньше — прямо на рабочий стол
         if (logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
             QTextStream out(&logFile);
             out << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss") << " " << msg << "\n";
