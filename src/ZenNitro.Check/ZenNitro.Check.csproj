@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ZenNitro.Check</RootNamespace>
+    <AssemblyName>ZenNitro.Check</AssemblyName>
+    <!-- Как ядро: Windows и Linux (на Linux проверяет конфиги linux-сборкой ядер). -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net9.0-windows;net9.0</TargetFrameworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ZenNitro.Core\ZenNitro.Core.csproj" />
+  </ItemGroup>
+</Project>

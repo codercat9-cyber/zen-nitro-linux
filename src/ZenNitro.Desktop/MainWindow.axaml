@@ -1,0 +1,148 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:ZenNitro.Desktop"
+        x:Class="ZenNitro.Desktop.MainWindow"
+        Title="ZEN NITRO" Width="440" Height="820" MinWidth="380" MinHeight="640"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
+        Icon="avares://ZenNitro/Assets/icon.png" WindowStartupLocation="CenterScreen">
+    <Grid RowDefinitions="46,*,Auto">
+
+        <!-- Шапка -->
+        <Grid Grid.Row="0" Margin="8,0" ColumnDefinitions="Auto,*,Auto">
+            <Button x:Name="BtnModes" Classes="icon" Content="&#xe8be;" ToolTip.Tip="Режимы" Click="OnModes"/>
+            <TextBlock x:Name="TitleText" Grid.Column="1" Text="ZEN NITRO" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Accent2}" FontSize="30" Cursor="Hand" PointerReleased="OnTitle"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <Button x:Name="BtnRefresh" Classes="icon" Content="&#xe5d5;" ToolTip.Tip="Обновить подписки" Click="OnRefresh"  RenderTransformOrigin="50%,50%"/>
+                <Button Classes="icon" Content="&#xe145;" ToolTip.Tip="Добавить из буфера (ссылка, подписка, AWG)" Click="OnPaste"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Содержимое вкладок -->
+        <Grid Grid.Row="1">
+            <!-- Главная -->
+            <Grid x:Name="HomePanel" RowDefinitions="*,Auto">
+                <StackPanel VerticalAlignment="Center">
+                    <app:ConnectRing x:Name="Ring" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="Banner" HorizontalAlignment="Center" Foreground="{DynamicResource Warn}" FontSize="12" Margin="24,6,24,0" TextWrapping="Wrap" TextAlignment="Center" IsVisible="False"/>
+                    <StackPanel x:Name="StatusRow" Orientation="Horizontal" HorizontalAlignment="Center" Margin="24,14,24,0">
+                        <TextBlock x:Name="StatusIcon" Classes="glyph" FontSize="16" Foreground="{DynamicResource Gray}" VerticalAlignment="Center" Text="&#xe9e0;" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="StatusText" FontSize="14" Foreground="{DynamicResource Gray}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="340"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ExitText" HorizontalAlignment="Center" FontSize="12" Foreground="{DynamicResource Gray}" Margin="24,6,24,0"/>
+                    <TextBlock x:Name="NeuroText" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource LogParse}" Margin="24,4,24,0" TextWrapping="Wrap" TextAlignment="Center" IsVisible="False"/>
+                    <!-- Режим маршрутизации: Правила / Глобально -->
+                    <Border HorizontalAlignment="Center" Margin="24,14,24,0" Background="{DynamicResource Card}" CornerRadius="12" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="3">
+                        <UniformGrid Columns="2" Width="260">
+                            <ToggleButton x:Name="BtnModeRules" Content="Правила" Classes="chip seg" Margin="0,0,2,0" ToolTip.Tip="РУ-сайты и программы-исключения — мимо туннеля" Click="OnModeRules"/>
+                            <ToggleButton x:Name="BtnModeGlobal" Content="Глобально" Classes="chip seg" Margin="2,0,0,0" ToolTip.Tip="Весь трафик в туннель, без единого исключения" Click="OnModeGlobal"/>
+                        </UniformGrid>
+                    </Border>
+                    <WrapPanel HorizontalAlignment="Center" Margin="16,8,16,0">
+                        <ToggleButton x:Name="ChipApps" Classes="chip" Content="0 прил." Click="OnApps"/>
+                        <ToggleButton x:Name="ChipWarp" Classes="chip" Content="☁ WARP" Click="OnChipWarp" ToolTip.Tip="Одна кнопка: аккаунт регистрируется сам, ИИ-сервисы идут через WARP"/>
+                        <ToggleButton x:Name="ChipNeuro" Classes="chip" Content="🧠 Нейро" Click="OnChipNeuro" ToolTip.Tip="ZEN NEURO — нейросеть следит за линией и лечит её сама"/>
+                    </WrapPanel>
+                </StackPanel>
+                <!-- Нижняя шторка: выбранный сервер -->
+                <Border Grid.Row="1" Background="{DynamicResource Card}" CornerRadius="22,22,0,0" Padding="20,10,20,18" Cursor="Hand" PointerReleased="OnServers">
+                    <StackPanel>
+                        <Border Width="34" Height="4" CornerRadius="2" Background="{DynamicResource Handle}" Margin="0,0,0,10"/>
+                        <WrapPanel x:Name="NodeLabels" Margin="0,0,0,4"/>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Classes="glyph" Text="&#xe5cf;" FontSize="20" Foreground="{DynamicResource Gray}" VerticalAlignment="Center"/>
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock x:Name="NodeName" Text="Сервер не выбран" FontSize="20" FontWeight="SemiBold"/>
+                            </Viewbox>
+                        </DockPanel>
+                        <TextBlock x:Name="NodeSub" FontSize="15" Foreground="{DynamicResource Gray}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Настройки -->
+            <ScrollViewer x:Name="SettingsPanel" IsVisible="False" VerticalScrollBarVisibility="Auto" Padding="14,0,10,0">
+                <StackPanel x:Name="SettingsHost" Margin="0,4,4,20">
+                    <TextBlock Text="НАСТРОЙКИ" FontSize="24" FontWeight="Bold" Margin="4,8,0,4"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Журнал и терминал -->
+            <Grid x:Name="LogPanel" IsVisible="False" Margin="12,4,12,8" RowDefinitions="Auto,*">
+                <Border Background="{DynamicResource Card}" CornerRadius="14" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="3" Margin="0,0,0,8">
+                    <UniformGrid Columns="2">
+                        <ToggleButton x:Name="SegLog" Classes="chip seg" Content="📜 Журнал" IsChecked="True" Margin="0" Click="OnSegLog"/>
+                        <ToggleButton x:Name="SegTerm" Classes="chip seg" Content="⌨️ Терминал" Margin="0" Click="OnSegTerm"/>
+                    </UniformGrid>
+                </Border>
+
+                <!-- Журнал -->
+                <Grid x:Name="JournalView" Grid.Row="1" RowDefinitions="Auto,Auto,Auto,Auto,*">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Classes="pill" Content="🛡 аудит" Click="OnAudit"/>
+                            <Button Classes="pill" Content="🧾 сеть" Click="OnNetCheck"/>
+                            <Button Classes="pill" Content="🔍 утечки" Click="OnLeaks"/>
+                        </StackPanel>
+                        <TextBlock x:Name="LogCount" FontSize="11" Foreground="{DynamicResource Gray}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBox x:Name="LogSearch" Grid.Row="1" Classes="field" Watermark="🔎 Текст, IP или домен" TextChanged="OnLogFilter"/>
+                    <WrapPanel x:Name="LogFilters" Grid.Row="2"/>
+                    <UniformGrid Grid.Row="3" Columns="5" Margin="0,2,0,6">
+                        <Button Classes="pill tool" Click="OnLogCopy"><StackPanel><TextBlock Text="⧉" FontSize="16" HorizontalAlignment="Center" Foreground="{DynamicResource Accent}"/><TextBlock Text="Копия" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource Accent}"/></StackPanel></Button>
+                        <Button Classes="pill tool" Click="OnLogFile"><StackPanel><TextBlock Text="📤" FontSize="16" HorizontalAlignment="Center"/><TextBlock Text="Файл" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource Accent}"/></StackPanel></Button>
+                        <Button Classes="pill tool" Click="OnLogFolder"><StackPanel><TextBlock Text="📓" FontSize="16" HorizontalAlignment="Center"/><TextBlock Text="Полный" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource Accent}"/></StackPanel></Button>
+                        <Button Classes="pill tool" Click="OnCrashes"><StackPanel><TextBlock Text="💥" FontSize="16" HorizontalAlignment="Center"/><TextBlock Text="Падения" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource Accent}"/></StackPanel></Button>
+                        <Button Classes="pill tool" Click="OnLogClear"><StackPanel><TextBlock Text="🗑" FontSize="16" HorizontalAlignment="Center"/><TextBlock Text="Очистить" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource Err}"/></StackPanel></Button>
+                    </UniformGrid>
+                    <Border Grid.Row="4" Background="{DynamicResource LogBg}" CornerRadius="12" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="6">
+                        <ListBox x:Name="LogList" Classes="log" Background="Transparent" BorderThickness="0" SelectionMode="Multiple"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                    </Border>
+                </Grid>
+
+                <!-- Терминал -->
+                <Grid x:Name="TermView" Grid.Row="1" IsVisible="False" RowDefinitions="*,Auto,Auto,Auto">
+                    <Border Background="{DynamicResource TermBg}" CornerRadius="12" BorderBrush="{DynamicResource AccentBorder}" BorderThickness="1" Padding="8">
+                        <ScrollViewer x:Name="TermScroll" VerticalScrollBarVisibility="Auto">
+                            <SelectableTextBlock x:Name="TermOut" TextWrapping="Wrap" FontFamily="DejaVu Sans Mono, Liberation Mono, monospace" FontSize="12.5"
+                                                 Foreground="{DynamicResource TermAnswer}" SelectionBrush="{DynamicResource AccentSel}"/>
+                        </ScrollViewer>
+                    </Border>
+                    <DockPanel Grid.Row="1" Margin="0,8,0,0">
+                        <TextBlock DockPanel.Dock="Left" Text="zen&gt;" FontFamily="DejaVu Sans Mono, Liberation Mono, monospace" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                        <Button DockPanel.Dock="Right" Classes="pill" Content="⏎" Click="OnTermRun"/>
+                        <Button DockPanel.Dock="Right" Classes="pill" Content="↑" Click="OnTermHistory"/>
+                        <TextBox x:Name="TermIn" Classes="field" FontFamily="DejaVu Sans Mono, Liberation Mono, monospace" Watermark="help"/>
+                    </DockPanel>
+                    <WrapPanel x:Name="TermQuick" Grid.Row="2" Margin="0,4,0,0"/>
+                    <UniformGrid Grid.Row="3" Columns="3" Margin="0,4,0,0">
+                        <Button Classes="pill" Margin="2" Content="⧉ Копировать" Click="OnTermCopy"/>
+                        <Button Classes="pill" Margin="2" Content="📜 В журнал" Click="OnTermToLog"/>
+                        <Button Classes="pill" Margin="2" Click="OnTermClear"><TextBlock Text="🗑 Очистить" Foreground="{DynamicResource Err}"/></Button>
+                    </UniformGrid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- Нижняя панель -->
+        <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0.5,0,0" Background="{DynamicResource Bg}">
+            <UniformGrid Columns="3">
+                <RadioButton x:Name="NavHome" Classes="nav" GroupName="nav" Content="&#xe88a;" IsChecked="True" IsCheckedChanged="OnNav" ToolTip.Tip="Главная"/>
+                <RadioButton x:Name="NavSettings" Classes="nav" GroupName="nav" Content="&#xe8b8;" IsCheckedChanged="OnNav" ToolTip.Tip="Настройки"/>
+                <RadioButton x:Name="NavLog" Classes="nav" GroupName="nav" Content="&#xe873;" IsCheckedChanged="OnNav" ToolTip.Tip="Журнал"/>
+            </UniformGrid>
+        </Border>
+
+        <!-- Слой шторок и диалогов -->
+        <Grid x:Name="Overlay" Grid.RowSpan="3" IsVisible="False">
+            <Border Background="{DynamicResource Dim}" PointerReleased="OnOverlayDim"/>
+            <Border x:Name="Sheet" Background="{DynamicResource Card}" CornerRadius="22,22,0,0" VerticalAlignment="Bottom" Padding="16,10,16,14">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Width="34" Height="4" CornerRadius="2" Background="{DynamicResource Handle}" Margin="0,0,0,10"/>
+                    <ContentControl x:Name="SheetContent"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,9 +1,5 @@
-CMakeFiles/
-CMakeCache.txt
-cmake_install.cmake
-Makefile
-ZenVPNBlaster
-ZenVPNBlaster_autogen/
-test_json
-*.log
-build/
+bin/
+obj/
+dist/
+*.user
+.vs/

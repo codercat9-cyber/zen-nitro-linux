@@ -1,0 +1,265 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Оформление слепка (раздел 10) — один в один со Styles.xaml Windows-версии.
+         Шаблоны заменены целиком, части названы своими именами (b, c), чтобы
+         стили Fluent (#PART_ContentPresenter) их не перекрашивали. -->
+
+    <Style Selector="TextBlock.glyph">
+        <Setter Property="FontFamily" Value="avares://ZenNitro/Assets/Fonts#Material Icons Round"/>
+    </Style>
+
+    <!-- Кнопка-значок шапки (34 px, значок 20) -->
+    <Style Selector="Button.icon">
+        <Setter Property="Width" Value="34"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Foreground" Value="{DynamicResource Gray}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontFamily" Value="avares://ZenNitro/Assets/Fonts#Material Icons Round"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="Transparent" CornerRadius="17">
+                    <ContentPresenter Name="c" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.icon:pointerover /template/ Border#b">
+        <Setter Property="Background" Value="{DynamicResource Card}"/>
+    </Style>
+
+    <!-- Акцентная кнопка (ДОБАВИТЬ, ГОТОВО…) -->
+    <Style Selector="Button.accent, Button.ghost">
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Padding" Value="14,9"/>
+        <Setter Property="Margin" Value="0,4,8,4"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.accent">
+        <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
+        <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="c" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <!-- Контурная кнопка (ИЗ БУФЕРА, СБРОСИТЬ…) -->
+    <Style Selector="Button.ghost">
+        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource AccentBorder}" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="c" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.accent:pointerover /template/ Border#b">
+        <Setter Property="Opacity" Value="0.85"/>
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ Border#b">
+        <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+    </Style>
+    <Style Selector="Button.accent:disabled /template/ Border#b, Button.ghost:disabled /template/ Border#b">
+        <Setter Property="Opacity" Value="0.4"/>
+    </Style>
+
+    <!-- Чип-переключатель (выбор, фильтры): скругление 10, 12×7 -->
+    <Style Selector="ToggleButton.chip">
+        <Setter Property="Foreground" Value="{DynamicResource Gray}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Padding" Value="12,7"/>
+        <Setter Property="Margin" Value="0,3,6,3"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="c" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ToggleButton.chip:pointerover /template/ Border#b">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+    </Style>
+    <Style Selector="ToggleButton.chip:checked /template/ Border#b">
+        <Setter Property="Background" Value="{DynamicResource AccentSel}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+    </Style>
+    <Style Selector="ToggleButton.chip:checked">
+        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+    </Style>
+    <Style Selector="ToggleButton.chip:disabled /template/ Border#b">
+        <Setter Property="Opacity" Value="0.5"/>
+    </Style>
+    <Style Selector="ToggleButton.seg">
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+
+    <!-- Пилюля (пинг / проверка / обновить) -->
+    <Style Selector="Button.pill">
+        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Padding" Value="12,5"/>
+        <Setter Property="Margin" Value="6,0,0,0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="{DynamicResource AccentSoft}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter Name="c" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.pill:pointerover /template/ Border#b">
+        <Setter Property="Background" Value="{DynamicResource AccentSel}"/>
+    </Style>
+    <Style Selector="Button.pill:disabled /template/ Border#b">
+        <Setter Property="Opacity" Value="0.5"/>
+    </Style>
+    <Style Selector="Button.tool">
+        <Setter Property="Margin" Value="2"/>
+        <Setter Property="Padding" Value="4,5"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+
+    <!-- Крестик «убрать ноду» -->
+    <Style Selector="Button.x">
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{DynamicResource Err}"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" CornerRadius="14" Background="{DynamicResource ErrSoft}">
+                    <ContentPresenter Name="c" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <!-- Переключатель: вкл — дорожка accent, бегунок чёрный -->
+    <Style Selector="CheckBox.zen">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid Width="44" Height="24" Background="Transparent">
+                    <Border Name="track" CornerRadius="12" Background="{DynamicResource TrackOff}" BorderBrush="{DynamicResource Divider}" BorderThickness="1"/>
+                    <Ellipse Name="knob" Width="16" Height="16" Fill="{DynamicResource Gray}" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox.zen:checked /template/ Border#track">
+        <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+    </Style>
+    <Style Selector="CheckBox.zen:checked /template/ Ellipse#knob">
+        <Setter Property="Fill" Value="#000000"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="Margin" Value="0,0,4,0"/>
+    </Style>
+
+    <!-- Поле ввода -->
+    <Style Selector="TextBox.field">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="Background" Value="{DynamicResource Bg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource AccentBorder}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Padding" Value="10,8"/>
+        <Setter Property="Margin" Value="0,4"/>
+        <Setter Property="MinHeight" Value="0"/>
+    </Style>
+    <Style Selector="TextBox.field:pointerover /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource Bg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+    </Style>
+    <Style Selector="TextBox.field:focus /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource Bg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="TextBox.field:pointerover, TextBox.field:focus">
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    </Style>
+
+    <!-- Плитка-вариант с кружком (ModeOption) -->
+    <Style Selector="RadioButton.mode">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Margin" Value="0,4"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Name="b" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="12" Padding="12,10">
+                    <Grid ColumnDefinitions="30,*">
+                        <Grid Width="18" Height="18" VerticalAlignment="Top" Margin="0,2,0,0">
+                            <Ellipse Name="ring" Stroke="{DynamicResource Gray}" StrokeThickness="2"/>
+                            <Ellipse Name="dot" Width="9" Height="9" Fill="{DynamicResource Accent}" IsVisible="False"/>
+                        </Grid>
+                        <ContentPresenter Name="c" Grid.Column="1" Content="{TemplateBinding Content}"/>
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="RadioButton.mode:checked /template/ Border#b">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+    </Style>
+    <Style Selector="RadioButton.mode:checked /template/ Ellipse#ring">
+        <Setter Property="Stroke" Value="{DynamicResource Accent}"/>
+    </Style>
+    <Style Selector="RadioButton.mode:checked /template/ Ellipse#dot">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+
+    <!-- Кнопка нижней панели -->
+    <Style Selector="RadioButton.nav">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontFamily" Value="avares://ZenNitro/Assets/Fonts#Material Icons Round"/>
+        <Setter Property="FontSize" Value="24"/>
+        <Setter Property="Foreground" Value="{DynamicResource Gray}"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="Transparent" Padding="0,12">
+                    <ContentPresenter Name="c" Content="{TemplateBinding Content}" HorizontalAlignment="Center"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <!-- Журнал: строки без рамок, выделение мягким акцентом -->
+    <Style Selector="ListBox.log ListBoxItem">
+        <Setter Property="Padding" Value="2,1"/>
+        <Setter Property="MinHeight" Value="0"/>
+    </Style>
+    <Style Selector="ListBox.log ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+    </Style>
+    <Style Selector="ListBox.log ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentSel}"/>
+    </Style>
+    <Style Selector="ListBox.log ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentBorder}"/>
+    </Style>
+
+    <!-- Подсказки и меню — в цвет темы -->
+    <Style Selector="ToolTip">
+        <Setter Property="Background" Value="{DynamicResource Card}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+    </Style>
+    <Style Selector="ContextMenu, MenuFlyoutPresenter">
+        <Setter Property="Background" Value="{DynamicResource Card}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+    </Style>
+</Styles>

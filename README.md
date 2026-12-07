@@ -1,20 +1,42 @@
 # ZEN NITRO для Linux
 
-Антицензурный VPN-клиент для Linux (C++ / Qt 5 / QML) из семейства ZEN NITRO:
-[Android](https://github.com/codercat9-cyber/zen-nitro) · Windows (`zen-nitro-windows`) · Linux.
+Антицензурный VPN-клиент для Linux x86-64 — тот же ZEN NITRO, что на Android и
+Windows: одно ядро с Windows-версией (`ZenNitro.Core`, C# / .NET 9) и окно на
+Avalonia, внешне один в один с Windows и Android.
 
-Состояние на 06.12.2026 — **шаг 1 из лесенки** (подробно — `ИЗМЕНЕНИЯ.md`):
+> Источник кода — общее решение [zen-nitro-windows](https://github.com/codercat9-cyber/zen-nitro-windows)
+> (Windows и Linux на одном ядре). Здесь — снимок того, что нужно для сборки под Linux
+> (`tools/sync-linux-repo.sh` там). Прежний клиент на C++/Qt — в истории, метка `qt-legacy`.
 
-- ядра: sing-box 1.14.6, Xray 26.11.9; DPI-щит — zapret2 v1.0.8 (`nfqws2`, Lua-стратегии);
-- конфиг как у Android 3.9.6: лёгкий TLS-отпечаток, DNS по DoH (имя сервера —
-  шифрованно), split-DNS для `.local/.lan`, обход РУ только по согласию, IPv6 в TUN
-  и отказ, QUIC к TCP-ноде — отказ, Clash API с секретом, Xray: sniff, слеш XHTTP,
-  переброс потока (`tcpUserTimeout`).
+## Что умеет
 
-Идёт перепись клиента целиком на C++ без Python — в паритете с Android и Windows:
-подписки, kill switch на nftables, кольчуга против резки UDP, сторож, разбор ошибок
-ядра по байтам. Нейросеть ноды не переключает — только настройки и форма пакетов.
+- VLESS (Reality, Vision, gRPC, WS, XHTTP), Hysteria2, TUIC, Trojan, Shadowsocks, VMess — sing-box 1.14 и Xray 26.11;
+- AmneziaWG 1.0 / 1.5 / 2.0 / 3 (amneziawg-go v3.1), WARP одной кнопкой;
+- подписки (в том числе группы провайдера с балансировщиком), пинг и проверка линии;
+- «кольчуга» против резки UDP: смена исходного порта Hysteria2 каждые 10–25 с;
+- лёгкое TLS-приветствие (без постквантового ключа — влезает в один пакет);
+- kill switch на nftables, fail-closed при подъёме и смене ноды;
+- щит zapret2 (nfqws2 + Lua, 6 пресетов и автоподбор);
+- ZEN NEURO: следит за линией и лечит её сама — **ноды не меняет никогда**;
+- журнал с разбором ошибок ядра по байтам, терминал `zen>`, самопроверка на утечки;
+- 8 тем, готическая надпись, трей.
 
-Сборка: `cmake . && make` (нужны Qt 5.15: Core, Quick).
+## Установка
+
+Скачайте `ZenNitro-Linux-<версия>-x64.tar.gz` из [релизов](../../releases), распакуйте и
+следуйте `README-LINUX.txt`: разовая настройка прав через `pkexec`, затем ярлык.
+
+## Сборка
+
+```bash
+./build-linux.sh <папка ядер cores> [папка rules]
+```
+
+Нужен .NET 9 SDK. Ядра (sing-box, xray, amneziawg-go, zapret2/nfqws2) — Linux x86-64.
+
+## Устройство
+
+См. [docs/LINUX.md](docs/LINUX.md): права (помощник через `sudo -n`, ядра с
+CAP_NET_ADMIN), kill switch, AmneziaWG через UAPI, щит zapret2.
 
 Лицензия — GPL-3.0.

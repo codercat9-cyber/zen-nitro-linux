@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Одно ядро на две системы (06.12.2026): net9.0-windows — Windows (WPF),
+         net9.0 — Linux (Avalonia). Системный слой разведён #if WINDOWS,
+         Linux-двойники — в Platform/Linux. -->
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net9.0-windows;net9.0</TargetFrameworks>
+    <OutputType>Library</OutputType>
+    <RootNamespace>ZenNitro.Core</RootNamespace>
+    <AssemblyName>ZenNitro.Core</AssemblyName>
+  </PropertyGroup>
+</Project>
