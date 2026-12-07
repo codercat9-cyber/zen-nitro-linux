@@ -86,6 +86,8 @@ public sealed class Settings
     public bool NeuroOn { get; set; } = true;
     public bool SmartWatch { get; set; } = true;        // Thompson sampling (WatchBrain), когда Нейро выключена
     public bool AutopsyOn { get; set; } = true;         // побайтовый разбор ошибок ядра (CoreAutopsy)
+    public string ShaperMode { get; set; } = "auto";    // шейпер формы пакетов (Neuro/Shaper): off | advise | auto
+    public List<string> PqNodes { get; set; } = new();  // ноды (адрес:порт), чей сервер REALITY требует постквантовое приветствие
 
     // Совместимость (из боевой сборки Жмини)
     public bool Compat3067 { get; set; } = true;        // вход 127.0.0.1:3067 для программ, настроенных под Karing

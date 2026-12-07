@@ -44,6 +44,7 @@ public static class XrayConfig
         public bool Reroll = true;
         public string Fingerprint = "edge";
         public bool AllowHeavy;
+        public bool Pq;                    // сервер REALITY ≥ 26.9 требует X25519MLKEM768 — полный Chrome (LightHello.PqRefused)
         public bool MuxOn;
         public bool FragOn = true;
         public int SocksPort = 10809;
@@ -129,7 +130,7 @@ public static class XrayConfig
         }
 
         var sni = front ? o.FrontDomain : n.Sni.Length > 0 ? n.Sni : n.Host.Length > 0 ? n.Host : n.Addr;
-        var useFp = Fp(o.Armor && o.Fingerprint.Length > 0 ? o.Fingerprint : n.Fp, n.Pbk.Length > 0, o.AllowHeavy);
+        var useFp = o.Pq && n.Pbk.Length > 0 ? "chrome" : Fp(o.Armor && o.Fingerprint.Length > 0 ? o.Fingerprint : n.Fp, n.Pbk.Length > 0, o.AllowHeavy);
         if (n.Pbk.Length > 0)
         {
             stream["security"] = "reality";
@@ -338,7 +339,7 @@ public static class XrayConfig
             foreach (var k in new[] { "realitySettings", "tlsSettings" })
             {
                 if (st.O(k) is { } s)
-                    s["fingerprint"] = Fp(s.S("fingerprint"), reality: k == "realitySettings", o.AllowHeavy);
+                    s["fingerprint"] = o.Pq && k == "realitySettings" ? "chrome" : Fp(s.S("fingerprint"), reality: k == "realitySettings", o.AllowHeavy);
             }
             var net = st.S("network").ToLowerInvariant();
             if (net.Length == 0) net = "tcp";

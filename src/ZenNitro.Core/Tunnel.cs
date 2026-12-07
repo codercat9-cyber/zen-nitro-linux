@@ -64,6 +64,16 @@ public sealed class Tunnel
     private bool? _armorOverride;
     private bool _warpOverride;
     private JsonObject? _lastXrayCfg;
+    // Шейпер (Neuro/Shaper): нетронутый конфиг Xray (форма кладётся на его копию),
+    // форма для переподъёма sing-box-ноды, последняя нода и форма (отпечаток во
+    // время заморозки не меняем), счётчик байт через туннель.
+    private JsonObject? _xrayBase;
+    private Shaper.Shape? _shapeOverride;
+    private string _shapeNode = "", _shapeLast = "";
+    private DateTime _shapeAt;
+    private long _traffic, _trafTot;
+    private bool _pq;   // текущей ноде нужен полный Chrome (сервер REALITY ≥ 26.9)
+    private readonly HashSet<string> _pqTried = new();   // кому уже давали полный Chrome за это подключение
     private int _zIf;
     private string _zExclude = "";
     private int _tunIdx;
@@ -83,6 +93,8 @@ public sealed class Tunnel
         WarpAcc = Warp.Load();
         Neuro = ZenNeuro.Load();
         Brain = WatchBrain.Load();
+        Shaper.Mode = () => S.ShaperMode;
+        Shaper.Off = () => { S.ShaperMode = "off"; S.Save(); };
         CoreAutopsy.Enabled = S.AutopsyOn;
         _tunIpv6 = !Physical.Ipv6DisabledInSystem();
         Resolver.Preferred = () => S.DohUrl() == "local" ? DnsChoice.List[DnsChoice.Preferred].Url : S.DohUrl();
@@ -242,6 +254,7 @@ public sealed class Tunnel
         CancelFailClosedTimer();
         SetStage("Отключаю…");
         await Task.Run(() => StopAll(releaseKs: true));
+        ShaperSay(Shaper.End(_traffic)); _shapeOverride = null;
         _forceXray = null; _fragOverride = null; _armorOverride = null; _warpOverride = false;
         SetState(TunnelState.Off);
         SetStage("");
@@ -282,6 +295,7 @@ public sealed class Tunnel
     {
         _watch?.Cancel();
         Box.Stop(); Xray.Stop(); AwgCore.Stop(); Zapret.Stop();
+        _trafTot = 0;
         SystemProxy.Clear();
         _compat3067Active = false;
         if (releaseKs)
@@ -549,16 +563,19 @@ public sealed class Tunnel
                 Visible.Where(n => n != first && !n.Gone && n.Supported() && (n.Ping is > 0 and < 900 || n.LastOkAt > 0))).Take(3));
 
         var net = Physical.Kind();
+        _pqTried.Clear();
         foreach (var n in candidates)
         {
             ct.ThrowIfCancellationRequested();
             var useXray = _forceXray ?? CoreSelector.UseXray(n, S.CoreChoice);
             if (CoreSelector.XrayHandles(n)) useXray = true;
             var ok = await TryNodeAsync(n, useXray, ct);
+            if (!ct.IsCancellationRequested) ShaperSay(Shaper.Handshake(ok, _traffic));
             if (!ok && !ct.IsCancellationRequested && CoreSelector.BothPossible(n) && !CoreSelector.XrayHandles(n))
             {
                 Journal.Event($"↩ Откат: «{n.Name}» — на {(useXray ? "sing-box" : "Xray")}");
                 ok = await TryNodeAsync(n, !useXray, ct);
+                if (!ct.IsCancellationRequested) ShaperSay(Shaper.Handshake(ok, _traffic));
             }
             if (!ct.IsCancellationRequested) Neuro.NodeOutcome(net, n, ok);
             if (ok) return true;
@@ -569,7 +586,92 @@ public sealed class Tunnel
 
     private string Fp => S.TlsFpChoice switch { "ios" => "ios", "chrome" => "chrome", "firefox" => "firefox", _ => "edge" };
 
-    private async Task<bool> TryNodeAsync(Node n, bool viaXray, CancellationToken ct)
+    // ------------------------------------------------------------ шейпер
+    private static void ShaperSay(string? s) { if (s != null) Journal.Parse(s); }
+
+    // Форма на это подключение. null — нода не шейпера (белые списки, группа
+    // провайдера, AWG, броня выключена). Отпечаток во время заморозки не меняем:
+    // ту же ноду поднимали меньше 10 мин назад — он прежний.
+    private Shaper.Live? ChooseShape(Node n, bool viaXray, Journal.Block b)
+    {
+        if (!(_armorOverride ?? S.Armor)) return null;
+        var userHeavy = S.TlsFpChoice is "chrome" or "firefox" || _pq;
+        var sp = Shaper.SpaceOf(n, S.AntiMl, userHeavy, viaXray);
+        if (sp == null) return null;
+        var bas = Shaper.Base(S.TlsFpChoice, _fragOverride ?? S.FragOn, S.MuxOn, userHeavy, S.Reroll);
+        var ctx = Shaper.Context(Physical.Kind(), sp.Cls, DateTime.Now.Hour);
+        var key = $"{n.Addr}:{n.Port}";
+        var lockFp = _shapeNode == key && DateTime.Now - _shapeAt < TimeSpan.FromMinutes(10);
+        var last = lockFp ? Shaper.ShapeOf(_shapeLast) : null;
+        Shaper.Shape shape;
+        if (_shapeOverride != null)
+        {
+            shape = Shaper.Clamp(_shapeOverride, sp, bas);
+            _shapeOverride = null;
+            b.Line($"🧬 Форма от шейпера: {shape.Text(sp)}", LogKind.Parse);
+        }
+        else
+        {
+            Shaper.Pick? pick = null;
+            if (S.ShaperMode != "off")
+                try { pick = Shaper.PickFrom(Shaper.Load(), ctx, sp, bas, last, lockFp, force: false, new Random()); }
+                catch (Exception e) { b.Line($"🧬 Шейпер споткнулся: {e.Message} — иду с твоими настройками"); }
+            shape = Shaper.Clamp(lockFp && last != null ? bas with { Fp = last.Fp } : bas, sp, bas);
+            if (pick != null)
+            {
+                if (S.ShaperMode == "auto") { shape = pick.Shape; b.Line($"🧬 Шейпер: {shape.Text(sp)} — {pick.Why}", LogKind.Parse); }
+                else b.Line($"🧬 Шейпер советует: {pick.Shape.Text(sp)} — {pick.Why}. Подбирать сам — Настройки → ZEN NEURO", LogKind.Parse);
+            }
+        }
+        _shapeNode = key; _shapeAt = DateTime.Now; _shapeLast = shape.Key;
+        return new Shaper.Live(ctx, shape, sp, bas);
+    }
+
+    // ПЕРЕСБОРКА ПАКЕТОВ НА ЛЕТУ: канал замёрз — новая форма. Через Xray — его
+    // перезапуск с новой формой на том же порту (TUN и нода те же); через sing-box
+    // — переподъём с новой формой (отпечаток тот же). 0 — нечего пересобирать,
+    // 1 — Xray перезапущен, 2 — идёт переподъём.
+    private async Task<int> ReshapeAsync(string who, bool allowReconnect, bool froze = true)
+    {
+        var lv = Shaper.Current;
+        if (lv == null || !lv.Space.AnyLive || Active == null) return 0;
+        var viaX = ActiveViaXray && _xrayBase != null;
+        if (!viaX && !allowReconnect) return 0;
+        var rs = Shaper.Reshape(_traffic, froze: froze);
+        if (rs == null) return 0;
+        foreach (var l in rs.Say) Journal.Parse(l);
+        if (viaX)
+        {
+            var cfg = (JsonObject)_xrayBase!.DeepClone();
+            Shaper.ApplyXray(cfg, rs.Shape, lv.Space);
+            _lastXrayCfg = (JsonObject)cfg.DeepClone();
+            _shapeLast = rs.Shape.Key; _shapeAt = DateTime.Now;
+            await Box.Clash.CloseAllConnectionsAsync();
+            var ok = await Task.Run(() => Xray.Start(cfg, l => Journal.Core(l), keepPort: true));
+            Journal.Log(ok ? $"🧬 {who}: Xray с новой формой — на том же порту, TUN не рвали" : $"🧬 Xray с новой формой не встал: {Xray.LastError}");
+            if (!ok) { await ReconnectAsync("шейпер: Xray не встал"); return 2; }
+            return 1;
+        }
+        _shapeOverride = rs.Shape;
+        await ReconnectAsync($"{who}: пересборка пакетов (новая форма шейпера, нода та же)");
+        return 2;
+    }
+
+    // Пересобрать пакеты сейчас (терминал «shaper now»): прошлую форму не судим как замёрзшую.
+    public async Task<string> ReshapeNowAsync()
+    {
+        if (S.ShaperMode != "auto") return "шейпер не подбирает сам — включи: shaper auto";
+        if (Shaper.Current == null) return "пересобирать нечего: туннель не поднят или нода не шейпера (белые списки, группа провайдера, AWG, TUIC, броня выкл)";
+        if (!Shaper.Current.Space.AnyLive && !ActiveViaXray) return "у этой ноды через sing-box на лету крутить нечего — новая форма будет при следующем подъёме";
+        return await ReshapeAsync("по просьбе", allowReconnect: true, froze: false) switch
+        {
+            1 => "пересобрал: Xray с новой формой на том же порту, TUN не рвали — shaper покажет форму",
+            2 => "пересобираю: переподъём с новой формой, нода та же",
+            _ => "новой формы не нашлось — оставил как есть"
+        };
+    }
+
+    private async Task<bool> TryNodeAsync(Node n, bool viaXray, CancellationToken ct, bool pqRetry = false)
     {
         var b = Journal.Begin($"🔌 {n.Badge()} · {n.Name} · {(viaXray ? "Xray → sing-box" : "sing-box")} · {S.TunnelMode}");
         CoreAutopsy.NodeHost = n.Addr;
@@ -588,22 +690,36 @@ public sealed class Tunnel
             if (!zok) b.Line($"⚠️ Щит не поднялся: {Zapret.LastError}");
         }
 
+        var pqKey = LightHello.PqKey(n);
+        _pq = (n.Pbk.Length > 0 || n.Raw.Length > 0) && (pqRetry || S.PqNodes.Contains(pqKey));
+        var heavy = S.TlsFpChoice is "chrome" or "firefox" || _pq;
+        var pqHit = false;
+        void CoreLine(string l) { if (!_pq && LightHello.PqRefused(l)) pqHit = true; b.Line(l); }
+
+        // Форма пакетов от шейпера (нарезка, переброс, mux/xmux, прыжки UDP, отпечаток).
+        var lv = ChooseShape(n, viaXray, b);
+        var fp = lv is { Space.Fp: true } ? Shaper.FpForCore(lv.Shape, Fp) : Fp;
+        if (_pq) { fp = "chrome"; b.Line(pqRetry ? "🔑 Пробую ту же ноду с полным Chrome (X25519MLKEM768)" : "🔑 Сервер этой ноды требует постквантовое приветствие (REALITY ≥ 26.9) — полный Chrome с X25519MLKEM768"); }
+        ShaperSay(lv != null ? Shaper.Begin(lv, lv.Shape != lv.Base, _traffic) : Shaper.End(_traffic));
+
         if (viaXray)
         {
             SetStage("Поднимаю Xray…");
             var xo = new XrayConfig.XOptions
             {
                 Armor = _armorOverride ?? S.Armor, AntiMl = S.AntiMl, Reroll = S.Reroll,
-                Fingerprint = Fp, AllowHeavy = S.TlsFpChoice is "chrome" or "firefox",
+                Fingerprint = fp, AllowHeavy = heavy, Pq = _pq,
                 MuxOn = S.MuxOn, FragOn = _fragOverride ?? S.FragOn, FrontDomain = S.WlMode && n.Frontable() ? S.WlDomain : "",
                 Bait = AwgBait.FromProfiles(Awg)
             };
             JsonObject xcfg;
             try { xcfg = XrayConfig.Build(n, xo); }
             catch (Exception e) { b.End(false, "конфиг Xray: " + e.Message); await StopEnginesAsync(); return false; }
+            _xrayBase = (JsonObject)xcfg.DeepClone();
+            if (lv != null) Shaper.ApplyXray(xcfg, lv.Shape, lv.Space);
             _lastXrayCfg = (JsonObject)xcfg.DeepClone();
             if (n.Raw.Length > 0) b.Line($"⚖ Группа провайдера: {XrayConfig.GroupEndpoints(n, 30).Count} серверов, Xray сам выбирает живой");
-            var xok = await Task.Run(() => Xray.Start(xcfg, l => b.Line(l)), ct);
+            var xok = await Task.Run(() => Xray.Start(xcfg, CoreLine), ct);
             if (!xok || ct.IsCancellationRequested) { b.End(false, ct.IsCancellationRequested ? "отменено" : Xray.LastError); await StopEnginesAsync(); return false; }
         }
 
@@ -632,7 +748,7 @@ public sealed class Tunnel
             DohUrl = S.DohUrl(), DirectDohUrl = S.DirectDohUrl(),
             ClashPort = Box.Clash.Port, ClashSecret = Box.Clash.Secret,
             ProbePort = _probePort, ProbeUser = _probeUser, ProbePass = _probePass,
-            TunStack = S.TunStack, BlockQuic = S.BlockQuic, Fingerprint = Fp, AllowHeavy = S.TlsFpChoice is "chrome" or "firefox",
+            TunStack = S.TunStack, BlockQuic = S.BlockQuic, Fingerprint = fp, AllowHeavy = heavy, Pq = _pq,
             RulesDir = Paths.Rules, ServerIp = ip,
             Warp = WarpAcc, WarpAll = S.WarpAll, WarpAi = S.WarpAi || _warpOverride,
             TunIpv6 = _tunIpv6, Compat3067 = compat
@@ -648,8 +764,9 @@ public sealed class Tunnel
             JsonObject cfg;
             try { cfg = SingBoxConfig.Build(bo); }
             catch (Exception e) { b.End(false, "конфиг sing-box: " + e.Message); await StopEnginesAsync(); return false; }
+            if (lv != null && !viaXray) Shaper.ApplyBox(cfg, lv.Shape, lv.Space);
             SetStage(proxyMode ? "Поднимаю прокси…" : $"Поднимаю TUN {bo.TunName}…");
-            sok = await Task.Run(() => Box.Start(cfg, l => b.Line(l)), ct);
+            sok = await Task.Run(() => Box.Start(cfg, CoreLine), ct);
             if (sok || proxyMode) break;
             if (Box.GhostAdapter)
             {
@@ -690,14 +807,29 @@ public sealed class Tunnel
                     return false;
                 }
                 Active = n; ActiveViaXray = viaXray; Ping = ms; ChannelProven = true;
+                if (pqRetry && !S.PqNodes.Contains(pqKey))
+                {
+                    S.PqNodes.Add(pqKey); if (S.PqNodes.Count > 500) S.PqNodes.RemoveAt(0); S.Save();
+                    b.Line("🔑 Встала с полным Chrome — запомнил: этой ноде постквантовое приветствие сразу");
+                }
                 n.LastOkAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 SaveNodes();
                 b.End(true, $"канал жив, {ms} мс (fail-closed → {targetTag})");
                 return true;
             }
+            if (pqHit) break;
             await Task.Delay(700, ct);
         }
         if (ct.IsCancellationRequested) { b.End(false, "отменено"); await StopEnginesAsync(); return false; }
+        if (pqHit && _pqTried.Add(pqKey))
+        {
+            // Сервер подставил настоящий сайт: либо ему нужен постквантовый ключ
+            // (REALITY ≥ 26.9), либо ключи ноды сменились. Та же нода с полным
+            // Chrome это различит; запоминаем, только если встала.
+            b.End(false, "сервер REALITY не узнал лёгкое приветствие (Xray ≥ 26.9 требует постквантовый ключ) — та же нода с полным Chrome");
+            await StopEnginesAsync();
+            return await TryNodeAsync(n, viaXray, ct, pqRetry: true);
+        }
         b.Line("🩺 Канал молчит — разбираю линию:");
         var (lines, verdict) = await Probe.Line(n);
         foreach (var l in lines) b.Line(l, LogKind.Parse);
@@ -911,6 +1043,7 @@ public sealed class Tunnel
                 var (up, down, c) = await Box.Clash.TrafficAsync();
                 if (lastUp > 0 || lastDown > 0) { Up = Math.Max(0, up - lastUp); Down = Math.Max(0, down - lastDown); }
                 lastUp = up; lastDown = down; conns = c;
+                var tot = up + down; if (tot < _trafTot) _trafTot = 0; _traffic += tot - _trafTot; _trafTot = tot;
                 if (tick % 5 == 0) frozen = await Frozen16kAsync();
             }
             else if (S.Engine == 1 && S.VpnOn)
@@ -930,6 +1063,7 @@ public sealed class Tunnel
                 {
                     lastRtt = ms; Ping = ms;
                     if (fails > 0 && State == TunnelState.ChannelLost) { SetState(TunnelState.Connected); Journal.Ok("✅ Связь вернулась"); }
+                    if (fails > 0) ShaperSay(Shaper.Recovered());
                     if (Brain.HasPending) Brain.Recovered();
                     fails = 0;
                 }
@@ -940,7 +1074,9 @@ public sealed class Tunnel
                     if (fails == 1) SetState(TunnelState.ChannelLost);
                     if (fails == 2 && (S.Engine is 0 or 2) && !S.NeuroOn)
                     {
-                        if (await Box.Clash.CloseAllConnectionsAsync())
+                        // Сначала пересборка пакетов через Xray (нода и TUN те же), иначе — встряска.
+                        if (S.ShaperMode == "auto" && await ReshapeAsync("шейпер", allowReconnect: false) == 1) { }
+                        else if (await Box.Clash.CloseAllConnectionsAsync())
                             Journal.Event("🔄 Сбросил зависшие соединения ядра (мягкая встряска)");
                     }
                 }
@@ -992,6 +1128,7 @@ public sealed class Tunnel
                                 fails = 1;
                                 continue;
                             case WatchBrain.Act.Respawn when _lastXrayCfg != null:
+                                if (S.ShaperMode == "auto" && await ReshapeAsync("WatchBrain", allowReconnect: false) == 1) { fails = 1; continue; }
                                 await Box.Clash.CloseAllConnectionsAsync();
                                 var cfg = (JsonObject)_lastXrayCfg.DeepClone();
                                 var ok = await Task.Run(() => Xray.Start(cfg, l => Journal.Core(l), keepPort: true));
@@ -1047,6 +1184,7 @@ public sealed class Tunnel
                     Journal.Log($"🧠 Щит: стратегия «{ZapretEngine.Presets[S.DpiStrat].Name}» {(zok ? "поднята" : "не поднялась")}");
                     break;
                 case Remedy.ReshapePackets:
+                    if (await ReshapeAsync("нейро", allowReconnect: true) > 0) break;
                     // ПЕРЕСБОРКА ПАКЕТОВ НА ЛЕТУ (06.12.2026) — вместо «другой ноды».
                     // Та же нода, другая форма трафика: броня (шум перед
                     // рукопожатием Hysteria, Reality целым приветствием, keepalive

@@ -45,6 +45,7 @@ public sealed class BoxOptions
     public bool BlockQuic = true;
     public string Fingerprint = "edge";
     public bool AllowHeavy;                // человек сам выбрал chrome/firefox — тяжёлое приветствие не трогаем
+    public bool Pq;                        // сервер REALITY ≥ 26.9 требует X25519MLKEM768 — полный Chrome (LightHello.PqRefused)
     public string RulesDir = "";
     public string ServerIp = "";           // адрес ноды, разрешённый заранее нашим DoH
     public Net.WarpAccount? Warp;          // WARP на выходе ноды (detour через proxy)
@@ -196,7 +197,7 @@ public static class SingBoxConfig
             outbounds.Add(Outbound(n!, ds, o));
         outbounds.Add(new JsonObject { ["type"] = "direct", ["tag"] = "direct" });
         // sing-box 1.14.6+: тяжёлые отпечатки Reality → edge (см. LightHello).
-        var light = LightHello.Apply(outbounds, o.AllowHeavy);
+        var light = LightHello.Apply(outbounds, o.AllowHeavy || o.Pq);
         if (light.Count > 0) Journal.Parse("🪶 Лёгкое приветствие: " + string.Join(", ", light));
 
         var finalTag = useSelector ? SelectorTag : realTarget;
@@ -456,7 +457,7 @@ public static class SingBoxConfig
         }
         outb["domain_resolver"] = new JsonObject { ["server"] = Boot, ["strategy"] = n.Wl ? "ipv4_only" : ds };
         var front = o.FrontDomain.Length > 0 && n.Frontable();
-        var fp = o.Armor ? o.Fingerprint : "";
+        var fp = o.Pq && n.Pbk.Length > 0 ? "chrome" : o.Armor ? o.Fingerprint : "";
 
         switch (n.Type)
         {
@@ -471,7 +472,7 @@ public static class SingBoxConfig
                 else { outb["type"] = "vless"; outb["uuid"] = n.Uuid; }
                 if (n.Security != "none")
                 {
-                    var useFp = o.Armor && fp.Length > 0 ? fp : (n.Fp.Length > 0 ? n.Fp : "edge");
+                    var useFp = (o.Armor || o.Pq) && fp.Length > 0 ? fp : (n.Fp.Length > 0 ? n.Fp : "edge");
                     if (n.Pbk.Length > 0 && useFp == "android") useFp = "edge";
                     if (o.Armor && HeavyFp.Contains(useFp.ToLowerInvariant()) && fp is "edge" or "ios") useFp = fp;
                     var sni = front ? o.FrontDomain : n.Sni.Length > 0 ? n.Sni : n.Host.Length > 0 ? n.Host : n.Addr;

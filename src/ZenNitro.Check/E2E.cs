@@ -4,6 +4,9 @@ using ZenNitro.Core;
 using ZenNitro.Core.Config;
 using ZenNitro.Core.Engines;
 using ZenNitro.Core.Net;
+using ZenNitro.Core.Neuro;
+using ZenNitro.Core.Parsing;
+using System.Text.Json.Nodes;
 
 namespace ZenNitro.Check;
 
@@ -13,7 +16,8 @@ namespace ZenNitro.Check;
 //  3. полный SelfAudit (Exposure check): 0 дыр, Clash API без секрета = 401,
 //     локальные порты без пароля отказывают;
 //  4. режим «Через телефон» (Engine == 2) с проверкой канала и SelfAudit;
-//  5. отмена подключения посреди мёртвой ноды + мягкая остановка по Ctrl+C.
+//  5. отмена подключения посреди мёртвой ноды + мягкая остановка по Ctrl+C;
+//  6. шейпер вживую: Reality-XHTTP через Xray, пересборка пакетов на лету (тот же порт, трафик идёт).
 public static class E2E
 {
     public static async Task<int> Run(string root)
@@ -44,7 +48,9 @@ public static class E2E
             var srvBox = Path.Combine(tmp, "srv-sing-box.exe");
             var srvXray = Path.Combine(tmp, "srv-xray.exe");
             File.Copy(Paths.SingBox, srvBox, true);
-            File.Copy(Path.Combine(Paths.Cores, "libcronet.dll"), Path.Combine(tmp, "libcronet.dll"), true);
+            // libcronet.dll была только у официальной сборки sing-box (naive); с 3.9.8 её нет.
+            var cronet = Path.Combine(Paths.Cores, "libcronet.dll");
+            if (File.Exists(cronet)) File.Copy(cronet, Path.Combine(tmp, "libcronet.dll"), true);
             File.Copy(Paths.Xray, srvXray, true);
             procs.Add(Start(srvBox, $"run -c \"{ssCfg}\""));
 
@@ -123,22 +129,94 @@ public static class E2E
                     try { var r2 = await noAuth.GetAsync("http://cp.cloudflare.com/generate_204"); Ok(r2.StatusCode == HttpStatusCode.ProxyAuthenticationRequired, $"{name}: без пароля прокси отказывает → HTTP {(int)r2.StatusCode}"); }
                     catch (Exception e) { Ok(true, $"{name}: без пароля прокси отказывает ({e.GetType().Name})"); }
 
-                    try
+                    // Тестовые серверы выходят в интернет прямо с этого компьютера: что
+                    // недоступно мимо туннеля (сеть стенда режет), то и через него не
+                    // откроется — берём адрес trace, который сеть пропускает.
+                    var traceErr = "";
+                    var traced = false;
+                    foreach (var tu in new[] { "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace" })
                     {
-                        var trace = await http.GetStringAsync("https://www.cloudflare.com/cdn-cgi/trace");
-                        var ip = trace.Split('\n').FirstOrDefault(l => l.StartsWith("ip="))?[3..] ?? "?";
-                        Ok(trace.Contains("ip="), $"{name}: HTTPS через туннель (cloudflare trace) → выход {ip}");
+                        try
+                        {
+                            var trace = await http.GetStringAsync(tu);
+                            var ip = trace.Split('\n').FirstOrDefault(l => l.StartsWith("ip="))?[3..] ?? "?";
+                            Ok(trace.Contains("ip="), $"{name}: HTTPS через туннель ({new Uri(tu).Host} trace) → выход {ip}");
+                            traced = true; break;
+                        }
+                        catch (Exception e) { traceErr += $"{new Uri(tu).Host}: {e.GetBaseException().Message}; "; }
                     }
-                    catch (Exception e) { Ok(false, $"{name}: HTTPS через туннель упал: {e.GetBaseException().Message}"); }
+                    if (!traced) Ok(false, $"{name}: HTTPS через туннель упал: {traceErr}");
 
                     await Task.Delay(3000);
-                    Ok(t.ExitIp.Length > 0, $"{name}: адрес выхода в статусе: {t.ExitPlace} · {t.ExitIp}");
+                    if (await DirectOk("https://ipwho.is/"))
+                        Ok(t.ExitIp.Length > 0, $"{name}: адрес выхода в статусе: {t.ExitPlace} · {t.ExitIp}");
+                    else Console.WriteLine($"    · {name}: адрес выхода не проверяю — ipwho.is недоступен и мимо туннеля (сеть стенда)");
                     var api = await t.Box.Clash.AliveAsync();
                     Ok(api, $"{name}: Clash API отвечает (порт {t.Box.Clash.Port}, с секретом)");
                 }
                 var sw = Stopwatch.StartNew();
                 await t.DisconnectAsync();
                 Ok(t.State == TunnelState.Off && !t.Box.Running && !t.Xray.Running, $"{name}: отключено за {sw.ElapsedMilliseconds} мс, ядра погашены");
+            }
+
+            // --- Шейпер вживую: Reality-XHTTP через Xray, пересборка пакетов на лету ---
+            {
+                var kx = RunOut(srvXray, "x25519");
+                string KeyOf(string pfx) => kx.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith(pfx))?.Split(':', 2)[1].Trim() ?? "";
+                var priv = KeyOf("PrivateKey"); var pub = KeyOf("Password"); if (pub.Length == 0) pub = KeyOf("Public key");
+                var rPort = PortPool.ClaimRandom(45000, 2000);
+                var rCfg = Path.Combine(tmp, "xray-reality.json");
+                File.WriteAllText(rCfg, """
+                {"log":{"loglevel":"warning"},"inbounds":[{"listen":"127.0.0.1","port":@RPORT@,"protocol":"vless",
+                  "settings":{"clients":[{"id":"@UUID@"}],"decryption":"none"},
+                  "streamSettings":{"network":"xhttp","security":"reality","xhttpSettings":{"path":"/zr/","mode":"auto"},
+                    "realitySettings":{"target":"www.microsoft.com:443","serverNames":["www.microsoft.com"],"privateKey":"@PRIV@","shortIds":["ab12"]}}}],
+                 "outbounds":[{"protocol":"freedom"}]}
+                """.Replace("@RPORT@", rPort.ToString()).Replace("@UUID@", uuid).Replace("@PRIV@", priv));
+                procs.Add(Start(srvXray, $"run -c \"{rCfg}\""));
+                await Task.Delay(1200);
+                Ok(priv.Length > 0 && pub.Length > 0 && !procs[^1].HasExited, $"шейпер: локальный сервер VLESS-XHTTP-Reality :{rPort}");
+                var rLink = $"vless://{uuid}@127.0.0.1:{rPort}?type=xhttp&security=reality&pbk={pub}&sid=ab12&sni=www.microsoft.com&fp=chrome&path=%2Fzr%2F&mode=auto#E2E-REALITY";
+                t.S.Engine = 0; t.S.ManualLinks = new List<string> { ssLink, xLink, rLink };
+                t.S.ShaperMode = "auto"; t.S.Armor = true; t.S.AntiMl = true; t.S.Save();
+                await t.RefreshSubsAsync(ping: false);
+                var rn = t.Nodes.First(x => x.Name == "E2E-REALITY");
+                t.S.SelKey = rn.Key; t.S.Save();
+                await t.ConnectAsync();
+                var lv = Shaper.Current;
+                Ok(t.State == TunnelState.Connected && t.ActiveViaXray && lv != null,
+                    $"шейпер: Reality-XHTTP поднят через Xray, форма: {lv?.Shape.Text(lv.Space) ?? "нет"}");
+                var liveFp = t.Xray.LastConfig?.A("outbounds")?.OfType<JsonObject>().FirstOrDefault(o => o.S("tag") == "proxy")?.O("streamSettings")?.O("realitySettings").S("fingerprint");
+                Ok(t.S.PqNodes.Contains(LightHello.PqKey(rn)) && liveFp == "chrome",
+                    $"PQ вживую: сервер REALITY (Xray 26.11) отверг лёгкое приветствие → та же нода с полным Chrome ({liveFp}), нода запомнена");
+                if (t.State == TunnelState.Connected && lv != null)
+                {
+                    var port0 = t.Xray.Port;
+                    var said = await t.ReshapeNowAsync();
+                    var lv2 = Shaper.Current;
+                    Ok(lv2 != null && lv2.Shape.Key != lv.Shape.Key && lv2.Shape.Fp == lv.Shape.Fp && t.Xray.Running && t.Xray.Port == port0,
+                        $"шейпер: «{said}» → {lv2?.Shape.Text(lv2.Space)}; Xray на том же порту {t.Xray.Port}, отпечаток прежний");
+                    var px = t.Xray.LastConfig?.A("outbounds")?.OfType<JsonObject>().FirstOrDefault(o => o.S("tag") == "proxy")?.O("streamSettings");
+                    var tout = px?.O("sockopt")?["tcpUserTimeout"]?.GetValue<int>() ?? 0;
+                    var xm = px?.O("xhttpSettings")?.O("xmux");
+                    Ok(lv2 != null && tout == lv2.Shape.Reroll && (lv2.Shape.Xmux == 0 || xm != null),
+                        $"шейпер: в живом конфиге Xray новая форма (tcpUserTimeout={tout}, xmux={(xm == null ? "как собран" : xm.ToJsonString())})");
+                    for (var i = 0; i < 3; i++)
+                    {
+                        using var http = NetHttp.ViaProxy(Settings.ProxyPort, t.S.LocalUser, t.S.LocalPass, TimeSpan.FromSeconds(15));
+                        try
+                        {
+                            var r = await http.GetAsync("http://cp.cloudflare.com/generate_204");
+                            Ok(r.StatusCode == HttpStatusCode.NoContent, $"шейпер: после пересборки {i + 1} трафик идёт → HTTP {(int)r.StatusCode}");
+                        }
+                        catch (Exception e) { Ok(false, $"шейпер: после пересборки {i + 1} трафик встал: {e.GetBaseException().Message}"); }
+                        if (i < 2) Console.WriteLine("    · " + await t.ReshapeNowAsync());
+                    }
+                }
+                await t.DisconnectAsync();
+                Ok(Shaper.Current == null && !t.Xray.Running, "шейпер: отключено — сеанс формы закрыт, Xray погашен");
+                t.S.ManualLinks = new List<string> { ssLink, xLink }; t.S.Save();
+                await t.RefreshSubsAsync(ping: false);
             }
 
             // --- Режим «Через телефон» (Engine == 2) ---
@@ -195,6 +273,25 @@ public static class E2E
         }
         Console.WriteLine(fails == 0 ? "\nСквозной тест: всё прошло" : $"\nСквозной тест: провалов {fails}");
         return fails == 0 ? 0 : 1;
+    }
+
+    private static async Task<bool> DirectOk(string url)
+    {
+        try
+        {
+            using var h = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(6) };
+            using var r = await h.GetAsync(url);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static string RunOut(string exe, string args)
+    {
+        using var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+        var o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+        p.WaitForExit(10000);
+        return o;
     }
 
     private static Process Start(string exe, string args)

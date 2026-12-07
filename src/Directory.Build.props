@@ -4,8 +4,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>3.9.7</Version>
-    <FileVersion>3.9.7.49</FileVersion>
+    <Version>3.9.8</Version>
+    <FileVersion>3.9.8.50</FileVersion>
     <Product>ZEN NITRO</Product>
     <Company>ZEN NITRO</Company>
     <Copyright>GPL-3.0</Copyright>

@@ -358,7 +358,7 @@ public sealed class ZenNeuro
         Remedy.SwitchCore => "другое ядро",
         Remedy.ToggleFrag => "переключить нарезку приветствия",
         Remedy.NextShieldPreset => "другая стратегия щита",
-        Remedy.ReshapePackets => "пересобрать пакеты",
+        Remedy.ReshapePackets => "пересобрать пакеты (шейпер)",
         Remedy.WarpExit => "выход через WARP",
         Remedy.Reconnect => "полный переподъём",
         _ => r.ToString()

@@ -1,13 +1,14 @@
 using System.Text;
 using ZenNitro.Core.Engines;
 using ZenNitro.Core.Net;
+using ZenNitro.Core.Neuro;
 
 namespace ZenNitro.Core;
 
 // Терминал «zen>» — команды Android 3.9.5 + Windows (audit, brain, phone, unblock).
 public static class Terminal
 {
-    public static readonly string[] Quick = { "status", "audit", "helpzen", "ping", "diag", "net", "wl", "proxy", "brain", "get", "tail" };
+    public static readonly string[] Quick = { "status", "audit", "helpzen", "ping", "diag", "net", "wl", "proxy", "brain", "shaper", "get", "tail" };
 
     public static string Fmt(long bps) =>
         bps >= 1048576 ? $"{bps / 1048576.0:0.0} МБ/с" : bps >= 1024 ? $"{bps / 1024.0:0} КБ/с" : $"{bps} Б/с";
@@ -23,7 +24,7 @@ public static class Terminal
         switch (cmd)
         {
             case "help":
-                return "status audit leaks connect disconnect reconnect unblock nodes [текст] wl use #N|имя ping diag net dns subs cores proxy [show] phone [auto|ip [port] [pass]] themes get set <ключ> <значение> warp [on|off] neuro [on|off|reset] brain [on|off|reset] tail [N] ver clear helpzen [команда]";
+                return "status audit leaks connect disconnect reconnect unblock nodes [текст] wl use #N|имя ping diag net dns subs cores proxy [show] phone [auto|ip [port] [pass]] themes get set <ключ> <значение> warp [on|off] neuro [on|off|reset] brain [on|off|reset] shaper [auto|advise|off|now|forget] tail [N] ver clear helpzen [команда]";
             case "helpzen":
                 return arg.Length > 0 ? HelpZen(arg) : string.Join("\n", Quick.Select(HelpZen));
             case "status":
@@ -112,7 +113,7 @@ public static class Terminal
                 return sb.ToString().TrimEnd();
             case "leaks": return string.Join("\n", await t.LeaksAsync());
             case "subs": await t.RefreshSubsAsync(); return $"нод: {t.Nodes.Count}";
-            case "cores": return $"sing-box {t.Box.Version()} · Xray {t.Xray.Version()} · AWG {AwgEngine.Build} · zapret2 v1.0.7";
+            case "cores": return $"sing-box {t.Box.Version()} · Xray {t.Xray.Version()} · AWG {AwgEngine.Build} · zapret2 v1.0.8";
             case "ver": return $"ZEN NITRO {Subscriptions.Version} ({Subscriptions.Os}) · .NET {Environment.Version}";
             case "proxy":
                 return $"SOCKS5+HTTP 127.0.0.1:{Settings.ProxyPort} · режим {t.S.TunnelMode}" +
@@ -129,12 +130,22 @@ public static class Terminal
                 if (arg is "on" or "off") { t.S.NeuroOn = arg == "on"; t.S.Save(); return $"ZEN NEURO {(t.S.NeuroOn ? "на линии" : "выключена")}"; }
                 return $"ZEN NEURO {(t.S.NeuroOn ? "на линии" : "выключена")} · {t.Neuro.Stats()}" +
                        (t.Neuro.LastThought.Length > 0 ? $"\nпоследнее: {t.Neuro.LastThought}" : "");
+            case "shaper" or "шейпер":
+                if (arg is "auto" or "advise" or "off") { t.S.ShaperMode = arg; t.S.Save(); return $"шейпер: {ShaperWord(arg)} (вступит при следующем подъёме)"; }
+                if (arg == "forget") { Shaper.Forget(); return "шейпер забыл весь опыт — учится заново"; }
+                if (arg == "now") return await t.ReshapeNowAsync();
+                {
+                    var lines = new List<string> { $"шейпер: {ShaperWord(t.S.ShaperMode)}" + (Shaper.Current is { } lv ? $" · сейчас: {lv.Shape.Text(lv.Space)}" : "") };
+                    lines.AddRange(Shaper.Summary());
+                    if (lines.Count == 1) lines.Add("опыта пока нет — набирается с каждым подключением");
+                    return string.Join("\n", lines);
+                }
             case "brain":
                 if (arg == "reset") { t.Brain.Forget(); return "мозг сторожа забыл старый опыт"; }
                 if (arg is "on" or "off") { t.S.SmartWatch = arg == "on"; t.S.Save(); return $"WatchBrain {(t.S.SmartWatch ? "включён" : "выключен")}"; }
                 return string.Join("\n", t.Brain.Summary(t.S.SmartWatch));
             case "get":
-                return $"mux={t.S.MuxOn} frag={t.S.FragOn} quic={t.S.BlockQuic} antiml={t.S.AntiMl} reroll={t.S.Reroll} adblock={t.S.AdBlock} fakeip={t.S.FakeIp} autopsy={t.S.AutopsyOn} brain={t.S.SmartWatch} autoswitch={t.S.AutoSwitchNode} killswitch={t.S.KillSwitch} armor={t.S.Armor} auth={t.S.LocalAuth} sysproxy={t.S.SystemProxy} compat3067={t.S.Compat3067} fp={t.S.TlsFpChoice} stack={t.S.TunStack} mode={t.S.TunnelMode} theme={t.S.ThemeId} dpi={t.S.DpiOn}:{t.S.DpiStrat} geo={t.S.Geo}";
+                return $"mux={t.S.MuxOn} frag={t.S.FragOn} quic={t.S.BlockQuic} antiml={t.S.AntiMl} reroll={t.S.Reroll} adblock={t.S.AdBlock} fakeip={t.S.FakeIp} autopsy={t.S.AutopsyOn} brain={t.S.SmartWatch} shaper={t.S.ShaperMode} autoswitch={t.S.AutoSwitchNode} killswitch={t.S.KillSwitch} armor={t.S.Armor} auth={t.S.LocalAuth} sysproxy={t.S.SystemProxy} compat3067={t.S.Compat3067} fp={t.S.TlsFpChoice} stack={t.S.TunStack} mode={t.S.TunnelMode} theme={t.S.ThemeId} dpi={t.S.DpiOn}:{t.S.DpiStrat} geo={t.S.Geo}";
             case "set": return Set(parts.Skip(1).ToArray());
             case "tail": return string.Join("\n", Journal.Tail(int.TryParse(arg, out var tn) ? tn : 30));
             case "clear": return "\f";
@@ -158,6 +169,7 @@ public static class Terminal
             case "fakeip": s.FakeIp = On(a[1]); break;
             case "autopsy": s.AutopsyOn = On(a[1]); CoreAutopsy.Enabled = s.AutopsyOn; break;
             case "brain": s.SmartWatch = On(a[1]); break;
+            case "shaper": s.ShaperMode = a[1] is "auto" or "advise" or "off" ? a[1] : s.ShaperMode; break;
             case "autoswitch": s.AutoSwitchNode = On(a[1]); break;
             case "killswitch": s.KillSwitch = On(a[1]); break;
             case "armor": s.Armor = On(a[1]); break;
@@ -175,6 +187,8 @@ public static class Terminal
         return $"{a[0]} = {a[1]} (вступит при следующем подъёме)";
     }
 
+    private static string ShaperWord(string m) => m switch { "auto" => "подбирает сам", "advise" => "только советует", _ => "выключен" };
+
     private static string HelpZen(string c) => c switch
     {
         "status" => "status — что сейчас: подключено ли, через какую ноду/телефон и ядро, пинг, скорость, где вы вышли в интернет.",
@@ -186,6 +200,7 @@ public static class Terminal
         "wl" => "wl — ноды, годные для белых списков.",
         "proxy" => "proxy [show] — локальный SOCKS5/HTTP-прокси: адрес, порт, логин и пароль.",
         "brain" => "brain [on|off|reset] — статистика и управление мозгом сторожа (WatchBrain, Thompson sampling).",
+        "shaper" => "shaper [auto|advise|off|now|forget] — шейпер формы пакетов: ансамбль нейросетей подбирает нарезку приветствия, задержки, переброс соединения, mux/xmux и прыжки портов под твою сеть и время суток; на заморозке канала пересобирает пакеты на лету (нода и отпечаток прежние). auto — подбирает сам, advise — только советует в журнал, off — твои настройки как есть, now — пересобрать пакеты сейчас, forget — забыть опыт.",
         "get" => "get — все текущие переключатели одной строкой.",
         "tail" => "tail [N] — последние N строк журнала.",
         _ => $"{c} — см. help"

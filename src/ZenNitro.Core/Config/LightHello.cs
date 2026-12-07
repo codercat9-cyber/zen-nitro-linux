@@ -32,6 +32,19 @@ public static class LightHello
     public static bool Heavy(string fp, bool reality) =>
         (reality ? HeavyReality : HeavyTls).Contains(fp.ToLowerInvariant());
 
+    // ПОСТКВАНТОВОЕ ПРИВЕТСТВИЕ ПО ТРЕБОВАНИЮ СЕРВЕРА (07.12.2026). С версии от
+    // 08.09.2026 (Xray ≥ 26.9) сервер REALITY отвергает приветствие без
+    // X25519MLKEM768: «reject outdated/strange Client Hello» — и отдаёт клиенту
+    // настоящий сайт. Клиент видит подмену: Xray — «REALITY: received real
+    // certificate», sing-box — «reality verification failed». Эта строка значит,
+    // что приветствие ДОШЛО до сервера (ТСПУ так не делает: он глушит, а не
+    // подставляет сайт), — такой ноде полный Chrome с ML-KEM, остальным лёгкое.
+    public static bool PqRefused(string coreLine) =>
+        coreLine.Contains("REALITY: received real certificate", StringComparison.Ordinal) ||
+        coreLine.Contains("reality verification failed", StringComparison.OrdinalIgnoreCase);
+
+    public static string PqKey(Model.Node n) => $"{n.Addr}:{n.Port}";
+
     // Меняет отпечатки на месте; возвращает замены «тег: был → стал» для журнала.
     public static List<string> Apply(JsonArray outbounds, bool allowHeavy)
     {

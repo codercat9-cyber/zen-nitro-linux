@@ -16,6 +16,7 @@ using ZenNitro.Core.Parsing;
 //  5. AWG: разбор .conf и UAPI; X25519 по тест-вектору RFC 7748;
 //  6. ZEN NEURO — обучение обеих MLP-сетей;
 //  7. Hardening 3.9.5: CoreNoise, CoreAutopsy, WatchBrain (рамки и Thompson sampling).
+//  8. Шейпер: формы на конфиги Xray и sing-box (xray -test, sing-box check), ансамбль, рамки.
 var fails = 0;
 var total = 0;
 void Ok(bool ok, string what, string detail = "")
@@ -342,6 +343,112 @@ Console.WriteLine("\n[7] Модули 3.9.5: CoreNoise, CoreAutopsy, WatchBrain"
     }
     var resetHits = Enumerable.Range(0, 20).Count(_ => wb2.PickFrom(wctx, rebuildOk: true, canRespawn: true, waitsSoFar: 0, rnd).Action == WatchBrain.Act.Reset);
     Ok(resetHits >= 18, $"WatchBrain: Thompson sampling выбирает обученный Reset ({resetHits}/20)");
+}
+
+// ---------------------------------------------------------------- 8. шейпер
+Console.WriteLine("\n[8] Шейпер — форма пакетов (ансамбль MLP), конфиги ядер");
+{
+    Ok(Shaper.Bucket("Tele2", 8) == 5 && Shaper.Bucket("wifi", 8) == 0, "шейпер: FNV-1a как у Android (Tele2 → 5, wifi → 0)");
+    var b0 = Shaper.Base("light", fragOn: true, muxOn: false, userHeavy: false);
+    var odd = b0 with { Frag = 2, FLo = 3, FHi = 9, DLo = 0, DHi = 4, Reroll = 0, Mux = true, Xmux = 3, HLo = 5, HHi = 12, Fp = "ios" };
+    Ok(Shaper.ShapeOf(odd.Key) == odd, $"шейпер: ключ формы туда-обратно ({odd.Key})");
+
+    var ws = nodes["vless-ws-tls"]; var real = nodes["vless-reality"]; var xh = nodes["vless-xhttp"]; var hy = nodes["hy2"];
+    var wlNode = Links.Parse(links["vless-ws-tls"])!; wlNode.Wl = true;
+    Ok(Shaper.SpaceOf(wlNode, true, false, true) == null && Shaper.SpaceOf(nodes["tuic"], true, false, true) == null,
+        "шейпер: белые списки и TUIC — не его");
+    var spR = Shaper.SpaceOf(real, antiMl: true, userHeavy: false, viaXray: true)!;
+    Ok(!spR.Frag && !spR.Mux, "шейпер: Reality при маскировке от ИИ — целым, Vision без mux");
+    var spBox = Shaper.SpaceOf(ws, true, false, viaXray: false)!;
+    Ok(spBox.Frag && !spBox.FragSize && !spBox.Reroll && !spBox.Mux && spBox.Fp, "шейпер: через sing-box — только нарезка без чисел и отпечаток");
+    Ok(!Shaper.SpaceOf(ws, true, userHeavy: true, viaXray: true)!.Fp, "шейпер: выбранный тобой chrome/firefox не трогает");
+
+    var spW = Shaper.SpaceOf(ws, true, false, true)!;
+    const string ctx = "Tele2|tls|2";
+    Ok(Shaper.PickFrom(new List<Shaper.Rec>(), ctx, spW, b0, null, false, false, new Random(7)) == null &&
+       Shaper.PickFrom(Enumerable.Repeat(new Shaper.Rec(ctx, b0.Key, 0.9), 5).ToList(), ctx, spW, b0, null, false, false, new Random(7)) == null,
+       "шейпер: пока твоё живёт — не лезет");
+    var good = b0 with { FLo = 1, FHi = 5, DLo = 1, DHi = 3 };
+    var recs = Enumerable.Repeat(new Shaper.Rec(ctx, b0.Key, 0.32), 6).Concat(Enumerable.Repeat(new Shaper.Rec(ctx, good.Key, 0.92), 6)).ToList();
+    var mv = Shaper.PickFrom(recs, ctx, spW, b0, null, false, false, new Random(7));
+    Ok(mv != null && mv.Shape != b0 && mv.Mu > mv.MuBase, $"шейпер: твоё замерзает здесь — уходит ({mv?.Shape.Text(spW)})");
+    var cur = b0 with { Fp = "ios" };
+    Ok(Enumerable.Range(0, 20).All(i => Shaper.PickFrom(new List<Shaper.Rec>(), "MTS|tls|1", spW, b0, cur, lockFp: true, force: true, new Random(i)) is { } p && p.Shape.Fp == "ios" && p.Shape.Key != cur.Key),
+        "шейпер: пересборка на заморозке меняет форму, отпечаток прежний");
+    var learn = Enumerable.Range(0, 40).SelectMany(i => new[] { new Shaper.Rec("Beeline|tls|3", good.Key, 0.9), new Shaper.Rec("Beeline|tls|3", (b0 with { FLo = 150 + i, FHi = 300 + i }).Key, 0.3) }).ToList();
+    var ens = new Shaper.Ensemble(learn);
+    var sg = ens.Score("Beeline|tls|3", good with { FHi = 6 }).mu; var sb = ens.Score("Beeline|tls|3", b0 with { FLo = 180, FHi = 330 }).mu;
+    Ok(sg > sb + 0.2, $"шейпер: ансамбль выучил, что работает ({sg:0.00} против {sb:0.00})");
+    Ok(Shaper.Reward(false, 10_000_000, 3_600_000, false) == 0 && Shaper.Reward(true, 20_000, 30_000, true) < 0.45 &&
+       Shaper.Reward(true, 30_000, 25_000, false) >= 0.7, "шейпер: награда (рукопожатие 0, ранняя заморозка < 0.45, чистый конец ≥ 0.7)");
+
+    // Постквантовое приветствие по требованию сервера (REALITY ≥ 26.9).
+    Ok(LightHello.PqRefused("2026/12/07 19:59:56 [Error] [925752871] transport/internet/reality: REALITY: received real certificate (potential MITM or redirection)") &&
+       LightHello.PqRefused("ERROR [1] connection: open outbound connection: reality verification failed") &&
+       !LightHello.PqRefused("dial tcp 203.0.113.10:443: i/o timeout"),
+       "PQ: подмена сайта сервером REALITY узнаётся в журнале Xray и sing-box, таймаут — нет");
+    {
+        var xLight = XrayConfig.Build(real, new XrayConfig.XOptions { Armor = true, AntiMl = true, SocksPort = 23456, SocksUser = "x", SocksPass = "y" });
+        var xPq = XrayConfig.Build(real, new XrayConfig.XOptions { Armor = true, AntiMl = true, Pq = true, AllowHeavy = true, Fingerprint = "chrome", SocksPort = 23456, SocksUser = "x", SocksPass = "y" });
+        var xPqBare = XrayConfig.Build(real, new XrayConfig.XOptions { Armor = false, Pq = true, AllowHeavy = true, SocksPort = 23456, SocksUser = "x", SocksPass = "y" });
+        string XFp(JsonObject c) => c.A("outbounds")?.OfType<JsonObject>().First(o => o.S("tag") == "proxy").O("streamSettings")?.O("realitySettings").S("fingerprint") ?? "";
+        var (xok, xout) = File.Exists(Paths.Xray) ? XrayTest(xPq.ToJsonString(J.Pretty)) : (true, "");
+        Ok(XFp(xLight) == XrayConfig.LightFp && XFp(xPq) == "chrome" && XFp(xPqBare) == "chrome" && xok,
+            $"PQ × Xray: обычно {XFp(xLight)}, ноде с требованием — {XFp(xPq)} (и без брони — {XFp(xPqBare)}) × xray -test", xout);
+        BoxOptions Bo(bool pq, bool armor) => new()
+        {
+            Node = real, ClashPort = 9095, ClashSecret = "s", ProbePort = 31000, ProbeUser = "p", ProbePass = "q", ServerIp = real.Addr,
+            Armor = armor, Fingerprint = pq ? "chrome" : "edge", AllowHeavy = pq, Pq = pq
+        };
+        string BFp(JsonObject c) => c.A("outbounds")?.OfType<JsonObject>().First(o => o.S("tag") == "proxy").O("tls")?.O("utls").S("fingerprint") ?? "";
+        var bLight = SingBoxConfig.Build(Bo(false, true)); var bPq = SingBoxConfig.Build(Bo(true, true)); var bPqBare = SingBoxConfig.Build(Bo(true, false));
+        var (bok, bout) = hasBox ? SingBoxEngine.Check(bPq.ToJsonString(J.Pretty)) : (true, "");
+        Ok(BFp(bLight) == "edge" && BFp(bPq) == "chrome" && BFp(bPqBare) == "chrome" && bok,
+            $"PQ × sing-box: обычно {BFp(bLight)}, ноде с требованием — {BFp(bPq)} (и без брони — {BFp(bPqBare)}) × sing-box check", bout);
+    }
+
+    // Формы на настоящие конфиги: Xray и sing-box должны их принять.
+    var forms = new List<Shaper.Shape> { b0, odd, b0 with { Frag = 0, Reroll = 0 }, b0 with { Frag = 1, FLo = 1, FHi = 5, DLo = 1, DHi = 3, Xmux = 1 }, b0 with { Xmux = 2, HLo = 25, HHi = 50 } };
+    var rm = new Random(11);
+    for (var i = 0; i < 6; i++) forms.Add(Shaper.Mutate(forms[rm.Next(forms.Count)], spW, rm));
+    if (File.Exists(Paths.Xray))
+        foreach (var (k, n) in new[] { ("ws-tls", ws), ("reality", real), ("xhttp", xh), ("hy2", hy) })
+        {
+            var sp = Shaper.SpaceOf(n, true, false, viaXray: true)!;
+            var bad = 0; var last = "";
+            var baseCfg = XrayConfig.Build(n, new XrayConfig.XOptions { Armor = true, AntiMl = true, Reroll = true, FragOn = true, SocksPort = 23456, SocksUser = "x", SocksPass = "y" });
+            foreach (var f in forms)
+            {
+                var c = (JsonObject)baseCfg.DeepClone();
+                var s = Shaper.Clamp(f, sp, b0);
+                Shaper.ApplyXray(c, s, sp);
+                var once = c.ToJsonString();
+                Shaper.ApplyXray(c, s, sp);
+                if (c.ToJsonString() != once) { bad++; last = "не идемпотентно: " + s.Key; continue; }
+                var (ok, o) = XrayTest(c.ToJsonString(J.Pretty));
+                if (!ok) { bad++; last = s.Key + " → " + o; }
+            }
+            Ok(bad == 0, $"шейпер × Xray {k,-8}: {forms.Count} форм × xray -test", last);
+        }
+    if (hasBox)
+        foreach (var (k, n) in new[] { ("ws-tls", ws), ("reality", real), ("hy2", hy), ("hy2-short", nodes["hy2-short"]) })
+        {
+            var sp = Shaper.SpaceOf(n, true, false, viaXray: false)!;
+            var bad = 0; var last = "";
+            foreach (var f in forms)
+            {
+                var s = Shaper.Clamp(f, sp, b0);
+                var cfg = SingBoxConfig.Build(new BoxOptions
+                {
+                    Node = n, ClashPort = 9095, ClashSecret = "s", ProbePort = 31000, ProbeUser = "p", ProbePass = "q",
+                    ServerIp = Physical.IsIp(n.Addr) ? n.Addr : "203.0.113.99", Fingerprint = Shaper.FpForCore(s, "edge")
+                });
+                Shaper.ApplyBox(cfg, s, sp);
+                var (ok, o) = SingBoxEngine.Check(cfg.ToJsonString(J.Pretty));
+                if (!ok) { bad++; last = s.Key + " → " + o; }
+            }
+            Ok(bad == 0, $"шейпер × sing-box {k,-9}: {forms.Count} форм × sing-box check", last);
+        }
 }
 
 Console.WriteLine($"\nИтого: {total - fails} из {total} прошли" + (fails > 0 ? $", провалов: {fails}" : ""));

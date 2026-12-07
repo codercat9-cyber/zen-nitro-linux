@@ -66,5 +66,5 @@ linux/
 - [x] ZapretEngine для Linux: nfqws2 + Lua через помощника (shield-on, проверка shield-check — те же 6 пресетов).
 - [x] linux/: setup, helper, ярлык.
 - [x] ZenNitro.Desktop (Avalonia): главная с кольцом, шторка серверов, настройки плитками, журнал и терминал, трей, 8 тем, готика.
-- [x] ZenNitro.Check проходит под Linux: sing-box check, xray -test, nfqws2 --dry-run — 214 из 214 (07.12.2026).
+- [x] ZenNitro.Check проходит под Linux: sing-box check, xray -test, nfqws2 --dry-run — 214 из 214 (07.12.2026); с шейпером — 233 из 233 (3.9.8).
 - [x] Комплект: ZenNitro + cores/ (Linux-бинарники) + rules/; ярлык на рабочем столе; старая сборка — в архив.
